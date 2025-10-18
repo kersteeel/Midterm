@@ -1,0 +1,276 @@
+CREATE TABLE users (
+    user_id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Sample Users
+INSERT INTO users (name, username, email, password)
+VALUES
+('Mole Lester', 'chinai', 'mole@example.com', 'pass123'),
+('Child Beater', 'childbeats', 'child@example.com', 'childbpass'),
+('MalakingLongalogs Ni', 'malak', 'malak@example.com', 'mallpass'),
+('Hotdog', 'htdg', 'hot@example.com', 'hotpass'),
+('Bisaya Slayer', 'bisa', 'bis@example.com', 'bispass');
+
+--  POSTS TABLE
+
+CREATE TABLE posts (
+    post_id SERIAL PRIMARY KEY,
+    user_id INT REFERENCES users(user_id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Sample Posts
+INSERT INTO posts (user_id, content)
+VALUES
+(1, 'Just launched my first SQL project! #DataScience'),
+(2, 'Good morning everyone' ),
+(3, 'Weekend vibes'),
+(1, 'Working on my Chirp database right now'),
+(5, 'Excited to learn about stored procedures today!');
+
+
+--  COMMENTS TABLE
+
+CREATE TABLE comments (
+    comment_id SERIAL PRIMARY KEY,
+    post_id INT REFERENCES posts(post_id) ON DELETE CASCADE,
+    user_id INT REFERENCES users(user_id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Sample Comments
+INSERT INTO comments (post_id, user_id, content)
+VALUES
+(1, 2, 'That’s awesome! Congrats!'),
+(1, 3, 'Can’t wait to see it!'),
+(2, 1, 'Morning!'),
+(4, 5, 'Same here! I love database design.'),
+(5, 4, 'Procedures are so useful!');
+
+
+--  LIKES TABLE
+
+CREATE TABLE likes (
+    like_id SERIAL PRIMARY KEY,
+    post_id INT REFERENCES posts(post_id) ON DELETE CASCADE,
+    user_id INT REFERENCES users(user_id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (post_id, user_id)
+);
+
+-- Sample Likes
+INSERT INTO likes (post_id, user_id)
+VALUES
+(1, 2),
+(1, 3),
+(2, 1),
+(3, 2),
+(4, 5),
+(5, 1),
+(5, 3);
+
+
+--  FOLLOWERS TABLE
+
+CREATE TABLE followers (
+    follower_id INT REFERENCES users(user_id) ON DELETE CASCADE,
+    following_id INT REFERENCES users(user_id) ON DELETE CASCADE,
+    followed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (follower_id, following_id)
+);
+
+-- Sample Followers
+INSERT INTO followers (follower_id, following_id)
+VALUES
+(2, 1),
+(3, 1),
+(1, 2),
+(1, 5),
+(4, 1);
+
+
+--  MESSAGES TABLE
+
+CREATE TABLE messages (
+    message_id SERIAL PRIMARY KEY,
+    sender_id INT REFERENCES users(user_id) ON DELETE CASCADE,
+    receiver_id INT REFERENCES users(user_id) ON DELETE CASCADE,
+    message TEXT NOT NULL,
+    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Sample Messages
+INSERT INTO messages (sender_id, receiver_id, message)
+VALUES
+(1, 2, 'Hey Bisaya! How’s your project going?'),
+(2, 1, 'Hey Mole! Doing great, just finished it.'),
+(3, 1, 'Hi Hotdog, can you help me with SQL later?'),
+(5, 4, 'Hi MalakingLongalogs, good luck with your exam!'),
+(4, 5, 'Thanks Bisaya! You too!');
+
+
+-- STORED PROCEDURES (CRUD)
+
+-- CREATE: Add New User
+CREATE OR REPLACE PROCEDURE create_user(
+    _name VARCHAR(100),
+    _username VARCHAR(50),
+    _email VARCHAR(255),
+    _password TEXT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO users (name, username, email, password)
+    VALUES (_name, _username, _email, _password);
+END;
+$$;
+
+--  CREATE: Add New Post
+CREATE OR REPLACE PROCEDURE create_post(
+    _user_id INT,
+    _content TEXT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO posts (user_id, content)
+    VALUES (_user_id, _content);
+END;
+$$;
+
+-- CREATE: Add Comment
+CREATE OR REPLACE PROCEDURE add_comment(
+    _post_id INT,
+    _user_id INT,
+    _content TEXT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO comments (post_id, user_id, content)
+    VALUES (_post_id, _user_id, _content);
+END;
+$$;
+
+-- CREATE: Like a Post
+CREATE OR REPLACE PROCEDURE like_post(
+    _post_id INT,
+    _user_id INT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM likes WHERE post_id = _post_id AND user_id = _user_id
+    ) THEN
+        INSERT INTO likes (post_id, user_id) VALUES (_post_id, _user_id);
+    END IF;
+END;
+$$;
+
+-- CREATE: Follow a User
+CREATE OR REPLACE PROCEDURE follow_user(
+    _follower_id INT,
+    _following_id INT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF _follower_id <> _following_id THEN
+        INSERT INTO followers (follower_id, following_id)
+        VALUES (_follower_id, _following_id)
+        ON CONFLICT DO NOTHING;
+    END IF;
+END;
+$$;
+
+--  CREATE: Send a Message
+CREATE OR REPLACE PROCEDURE send_message(
+    _sender_id INT,
+    _receiver_id INT,
+    _message TEXT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO messages (sender_id, receiver_id, message)
+    VALUES (_sender_id, _receiver_id, _message);
+END;
+$$;
+
+--  READ: Get Feed (Posts from people a user follows)
+CREATE OR REPLACE FUNCTION get_feed(_user_id INT)
+RETURNS TABLE(post_id INT, author VARCHAR, content TEXT, created_at TIMESTAMP)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RETURN QUERY
+    SELECT p.post_id, u.username, p.content, p.created_at
+    FROM posts p
+    JOIN users u ON p.user_id = u.user_id
+    WHERE p.user_id IN (
+        SELECT following_id FROM followers WHERE follower_id = _user_id
+    )
+    ORDER BY p.created_at DESC;
+END;
+$$;
+
+-- UPDATE: Update User Info
+CREATE OR REPLACE PROCEDURE update_user_info(
+    _user_id INT,
+    _new_name VARCHAR(100),
+    _new_email VARCHAR(255)
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    UPDATE users
+    SET name = _new_name, email = _new_email
+    WHERE user_id = _user_id;
+END;
+$$;
+
+-- DELETE: Delete Post
+CREATE OR REPLACE PROCEDURE delete_post(
+    _post_id INT,
+    _user_id INT
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    DELETE FROM posts
+    WHERE post_id = _post_id AND user_id = _user_id;
+END;
+$$;
+
+
+-- SAMPLE TEST QUERIES
+
+-- View all users
+SELECT * FROM users;
+
+-- View posts from Mole
+SELECT * FROM posts WHERE user_id = 1;
+
+-- Show followers of Mole
+SELECT u.username AS follower
+FROM followers f
+JOIN users u ON f.follower_id = u.user_id
+WHERE f.following_id = 1;
+
+-- Show all comments for Post 1
+SELECT u.username, c.content
+FROM comments c
+JOIN users u ON c.user_id = u.user_id
+WHERE c.post_id = 1;
+
+-- View 's feed
+SELECT * FROM get_feed(1);
